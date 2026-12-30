@@ -188,7 +188,7 @@ type Spinner struct {
 	LastOutput      string                // last character(set) written with colors
 	color           func(a ...any) string // default color is white
 	Writer          io.Writer             // to make testing better, exported so users have access. Use `WithWriter` to update after initialization.
-	WriterFile      *os.File              // writer as file to allow terminal check
+	WriterFile      *os.File              // file used for terminal detection and width
 	active          bool                  // active holds the state of the spinner
 	enabled         bool                  // indicates whether the spinner is enabled or not
 	stopChan        chan struct{}         // stopChan is a channel used to stop the indicator
@@ -286,7 +286,7 @@ func WithWriterFile(f *os.File) Option {
 	return func(s *Spinner) {
 		s.mu.Lock()
 		s.Writer = f     // io.Writer for actual writing
-		s.WriterFile = f // file used only for terminal check
+		s.WriterFile = f // file used for terminal detection and width
 		s.mu.Unlock()
 	}
 }
@@ -473,7 +473,7 @@ func (s *Spinner) erase() {
 		return
 	}
 
-	numberOfLinesToErase := computeNumberOfLinesNeededToPrintString(s.lastOutputPlain)
+	numberOfLinesToErase := computeNumberOfLinesNeededToPrintString(s.lastOutputPlain, s.WriterFile)
 
 	// Taken from https://en.wikipedia.org/wiki/ANSI_escape_code:
 	// \r     - Carriage return - Moves the cursor to column zero
@@ -519,10 +519,10 @@ func isRunningInTerminal(s *Spinner) bool {
 	return term.IsTerminal(int(fd))
 }
 
-func computeNumberOfLinesNeededToPrintString(linePrinted string) int {
+func computeNumberOfLinesNeededToPrintString(linePrinted string, writer *os.File) int {
 	terminalWidth := math.MaxInt // assume infinity by default to keep behaviour consistent with what we had before
-	if term.IsTerminal(0) {
-		if width, _, err := term.GetSize(0); err == nil {
+	if writer != nil {
+		if width, _, err := term.GetSize(int(writer.Fd())); err == nil {
 			terminalWidth = width
 		}
 	}

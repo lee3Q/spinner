@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"reflect"
 	"strings"
 	"sync"
@@ -372,6 +373,33 @@ func TestColorError(t *testing.T) {
 
 func TestWithWriter(t *testing.T) {
 	_ = New(CharSets[9], time.Millisecond*400, WithWriter(io.Discard))
+}
+
+func TestEraseUsesWriterTerminalWidth(t *testing.T) {
+	tty, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Skip("pseudo-terminal unavailable")
+	}
+	defer tty.Close()
+
+	cmd := exec.Command("stty", "cols", "10")
+	cmd.Stdin = tty
+	if err := cmd.Run(); err != nil {
+		t.Skipf("cannot resize pseudo-terminal: %v", err)
+	}
+
+	var out bytes.Buffer
+	s := New(CharSets[1], time.Second, WithWriterFile(tty))
+	s.Writer = &out
+	s.lastOutputPlain = "\r123456789012345"
+	s.Lock()
+	s.erase()
+	s.Unlock()
+
+	// The frame wraps once on the output terminal, even with stdin redirected.
+	if got, want := out.String(), "\r\033[K\033[F\033[K"; got != want {
+		t.Errorf("erase() wrote %q, want %q", got, want)
+	}
 }
 
 func TestComputeNumberOfLinesNeededToPrintStringInternal(t *testing.T) {
